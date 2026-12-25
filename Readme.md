@@ -97,13 +97,13 @@ Calculate area of 2D shapes.
 POST /api/area/rectangle
 {
   "length": 10,
-  "width": 5
+  "breadth": 5
 }
 ```
 
 **Response:**
 ```json
-{ "area": 50 }
+{ "result": 50 }
 ```
 
 ### POST `/api/volume/:shape`
@@ -119,7 +119,15 @@ POST /api/volume/cube
 
 **Response:**
 ```json
-{ "volume": 64 }
+{ "result": 64 }
+```
+
+Both endpoints require a JSON object with all dimensions for the selected shape. Dimensions must be finite, non-negative numeric values (zero is allowed). Unknown shapes, missing or invalid dimensions, malformed JSON, and calculations outside the supported numeric range return HTTP 400 with an `error` message instead of a calculation result.
+
+Run the API regression tests after installing the dependencies:
+
+```bash
+prove -lv t/api.t
 ```
 
 ---

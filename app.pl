@@ -4,6 +4,8 @@ use lib "lib";
 use MyMath::Area qw(circle rectangle triangle square);
 use MyMath::Volume qw(cube cuboid sphere cylinder cone);
 use JSON::MaybeXS;
+use Scalar::Util qw(looks_like_number);
+use POSIX qw(isfinite);
 
 # Serve frontend static files
 get '/' => sub {
@@ -11,45 +13,49 @@ get '/' => sub {
     $c->redirect_to('/index.html');
 };
 
-# AREA routes
-post '/api/area/:shape' => sub {
-    my $c = shift;
+# Keep accepted dimensions explicit for each shape; validate before arithmetic.
+my %areas = (
+    circle    => [\&circle, qw(radius)],
+    rectangle => [\&rectangle, qw(length breadth)],
+    triangle  => [\&triangle, qw(base height)],
+    square    => [\&square, qw(side)],
+);
+my %volumes = (
+    cube      => [\&cube, qw(side)],
+    cuboid    => [\&cuboid, qw(length breadth height)],
+    sphere    => [\&sphere, qw(radius)],
+    cylinder  => [\&cylinder, qw(radius height)],
+    cone      => [\&cone, qw(radius height)],
+);
+
+sub render_calculation {
+    my ($c, $shapes) = @_;
     my $shape = $c->param('shape');
-    my $data  = $c->req->json;
-
-    my %areas = (
-        circle    => sub { circle($data->{radius}) },
-        rectangle => sub { rectangle($data->{length}, $data->{breadth}) },
-        triangle  => sub { triangle($data->{base}, $data->{height}) },
-        square    => sub { square($data->{side}) },
-    );
-
     return $c->render(json => { error => "Invalid shape" }, status => 400)
-        unless exists $areas{$shape};
+        unless exists $shapes->{$shape};
 
-    my $area = $areas{$shape}->();
-    $c->render(json => { result => $area });
-};
+    my $data = $c->req->json;
+    return $c->render(json => { error => "Expected a JSON object" }, status => 400)
+        unless ref($data) eq 'HASH';
 
-# VOLUME routes
-post '/api/volume/:shape' => sub {
-    my $c = shift;
-    my $shape = $c->param('shape');
-    my $data  = $c->req->json;
+    my ($calculate, @fields) = @{$shapes->{$shape}};
+    my @dimensions;
+    for my $field (@fields) {
+        my $value = $data->{$field};
+        return $c->render(json => { error => "Invalid dimension: $field" }, status => 400)
+            unless defined($value) && !ref($value) && looks_like_number($value)
+                && isfinite($value) && $value >= 0;
+        push @dimensions, $value;
+    }
 
-    my %volumes = (
-        cube     => sub { cube($data->{side}) },
-        cuboid   => sub { cuboid($data->{length}, $data->{breadth}, $data->{height}) },
-        sphere   => sub { sphere($data->{radius}) },
-        cylinder => sub { cylinder($data->{radius}, $data->{height}) },
-        cone     => sub { cone($data->{radius}, $data->{height}) },
-    );
+    my $result = $calculate->(@dimensions);
+    return $c->render(json => { error => "Result is outside the supported numeric range" }, status => 400)
+        unless isfinite($result);
 
-    return $c->render(json => { error => "Invalid shape" }, status => 400)
-        unless exists $volumes{$shape};
+    return $c->render(json => { result => $result });
+}
 
-    my $volume = $volumes{$shape}->();
-    $c->render(json => { result => $volume });
-};
+post '/api/area/:shape' => sub { render_calculation(shift, \%areas) };
+post '/api/volume/:shape' => sub { render_calculation(shift, \%volumes) };
 
 app->start;
